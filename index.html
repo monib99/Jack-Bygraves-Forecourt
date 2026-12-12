@@ -519,7 +519,7 @@
         <div id="userEmailLabel" style="color:#EDEFEE;font-weight:600;margin-bottom:6px;"></div>
         <div id="syncStatus" style="color:#9AA0A6;">Connecting…</div>
         <div style="margin-top:6px;cursor:pointer;color:#C7CCD1;text-decoration:underline;" onclick="pollForUpdates(true)">Refresh now</div>
-        <div style="margin-top:6px;color:#7E858C;font-size:11px;letter-spacing:.03em;">Build <span id="buildStamp">2026-12-12 b170</span></div>
+        <div style="margin-top:6px;color:#7E858C;font-size:11px;letter-spacing:.03em;">Build <span id="buildStamp">2026-12-12 b171</span></div>
         <div id="notifyToggle" style="margin-top:10px;padding-top:10px;border-top:1px solid #ffffff17;cursor:pointer;color:#C7CCD1;text-decoration:underline;" onclick="toggleNotifications()">🔕 Turn on reminders</div>
         <div id="storageTestLink" style="margin-top:10px;cursor:pointer;color:#C7CCD1;text-decoration:underline;display:none;" onclick="testPhotoStorage()">Test photo storage</div>
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid #ffffff17;cursor:pointer;color:#C7CCD1;text-decoration:underline;" onclick="doLogout()">Sign out</div>
@@ -5040,6 +5040,202 @@ function openHealthCheck(){
     + '<div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button>'
     + '<button class="btn btn-brand" onclick="closeModal();openHealthCheck()">Run again</button></div>');
 }
+/* =========================================================================
+   STOCK FROM THE SPREADSHEET, 12 DECEMBER 2026
+
+   Thirty-eight cars came over from the workbook. Nine were not here at all.
+   Of the twenty-nine that were, several had no purchase price or no repair
+   cost recorded, so their margins were wrong.
+
+   Nothing here overwrites a figure that is already filled in. A blank is
+   filled; anything else is left alone and listed instead, because a number
+   someone typed is worth more than a number from a spreadsheet.
+
+   One car is deliberately excluded from the repair fill. PN13 HBU has
+   5,370.53 recorded against it, which is the sheet's purchase AND its
+   repairs already added together. Adding the repairs again would put that
+   money on the car twice. It is shown as needing a decision instead.
+   ========================================================================= */
+const SHEET_NEW_DEC = [
+ {reg:'DV11 NTA', make:'Vauxhall', model:'Insignia',    colour:'Black',  mileage:79888, bought:'2026-10-22', invoice:'BW/1227310', seller:'BCA',        stockNo:'391', purchase:1169.00, repairs:292.94},
+ {reg:'EY60 YOX', make:'Honda',    model:'Jazz',        colour:'Silver', mileage:57087, bought:'2026-10-24', invoice:'EN/1336300', seller:'BCA',        stockNo:'394', purchase:3565.00, repairs:100.00},
+ {reg:'HJ67 FZF', make:'Vauxhall', model:'Astra',       colour:'Silver', mileage:97311, bought:'2026-11-26', invoice:'LD/521241',  seller:'BCA',        stockNo:'410', purchase:1965.80, repairs:0},
+ {reg:'DX65 VSK', make:'Vauxhall', model:'Corsa',       colour:'Black',  mileage:71221, bought:'2026-11-27', invoice:'BW/1240695', seller:'BCA',        stockNo:'414', purchase:1617.00, repairs:0},
+ {reg:'EA18 OKP', make:'Ford',     model:'Focus',       colour:'Black',  mileage:56440, bought:'2026-11-28', invoice:'',           seller:'Private PX', stockNo:'422', purchase:3500.00, repairs:0},
+ {reg:'HJ18 GTZ', make:'Ford',     model:'Fiesta',      colour:'White',  mileage:98881, bought:'2026-11-29', invoice:'PWO/180737', seller:'BCA',        stockNo:'416', purchase:2617.00, repairs:0},
+ {reg:'KY17 VNW', make:'Nissan',   model:'Juke',        colour:'Blue',   mileage:75152, bought:'2026-12-01', invoice:'EN/1342723', seller:'BCA',        stockNo:'418', purchase:2362.00, repairs:0},
+ {reg:'SV19 PSY', make:'Vauxhall', model:'Crossland X', colour:'Grey',   mileage:43816, bought:'2026-12-01', invoice:'ED/428323',  seller:'BCA',        stockNo:'420', purchase:2114.00, repairs:0},
+ {reg:'YG60 JXD', make:'Ford',     model:'Ka',          colour:'Black',  mileage:94727, bought:'2026-12-12', invoice:'',           seller:'Private',    stockNo:'424', purchase:200.00,  repairs:0, note:'no stock value in the sheet'}
+];
+/* Already in the system, but with a figure missing. The sheet's own purchase
+   price is carried so the fill can be refused if the record disagrees. */
+const SHEET_COSTS_DEC = [
+ {reg:'BP14 DTK', field:'purchase',   amount:2025.00, sheetPurchase:2025.00},
+ {reg:'CE14 NTO', field:'purchase',   amount:3815.00, sheetPurchase:3815.00},
+ {reg:'FB19 KHG', field:'purchase',   amount:2602.80, sheetPurchase:2602.80},
+ {reg:'HW13 EEA', field:'purchase',   amount:1850.00, sheetPurchase:1850.00},
+ {reg:'SC13 CYJ', field:'purchase',   amount:4030.00, sheetPurchase:4030.00},
+ {reg:'DN11 EOH', field:'mechanical', amount:50.00,   sheetPurchase:369.00},
+ {reg:'DL14 VNX', field:'mechanical', amount:459.72,  sheetPurchase:1667.00},
+ {reg:'MA63 UDW', field:'mechanical', amount:220.00,  sheetPurchase:1950.00},
+ {reg:'RK65 WEU', field:'mechanical', amount:120.00,  sheetPurchase:2974.00}
+];
+/* Looked at and deliberately not touched. */
+const SHEET_QUERIES_DEC = [
+ {reg:'PN13 HBU', says:'Recorded at £5,370.53, which is the sheet’s £4,514 purchase and £856.53 '
+   + 'of repairs already added together. Adding the repairs again would count that money twice.'},
+ {reg:'LY66 OHS', says:'Recorded at £1,915.00, the sheet says £1,915.80. Eighty pence apart; left as it is.'}
+];
+function regKeyOf(x){ return String(x||'').toUpperCase().replace(/\s+/g,''); }
+function sheetStockPlan(){
+  const have = {};
+  (DB.vehicles||[]).forEach(function(v){ have[regKeyOf(v.reg)] = v; });
+  return {
+    toAdd: SHEET_NEW_DEC.map(function(c){ return {c:c, already: have[regKeyOf(c.reg)] || null}; }),
+    toFill: SHEET_COSTS_DEC.map(function(f){
+      const v = have[regKeyOf(f.reg)];
+      if(!v) return {f:f, v:null, state:'gone'};
+      const cur = Number((v.costs||{})[f.field]) || 0;
+      if(cur > 0) return {f:f, v:v, state:'already', cur:cur};
+      /* Refuse to fill when the record's purchase price does not match the
+         sheet's: that means it is holding some other figure entirely. */
+      if(f.field === 'mechanical'){
+        const pur = Number((v.costs||{}).purchase) || 0;
+        if(Math.abs(pur - f.sheetPurchase) > 1) return {f:f, v:v, state:'disagrees', cur:pur};
+      }
+      return {f:f, v:v, state:'fill'};
+    })
+  };
+}
+function sheetStockPending(){
+  const p = sheetStockPlan();
+  return p.toAdd.filter(function(x){ return !x.already; }).length
+       + p.toFill.filter(function(x){ return x.state === 'fill'; }).length;
+}
+function openSheetStock(){
+  if(!isManager()){ alert('Only a manager can do this.'); return; }
+  const p = sheetStockPlan();
+  const add = p.toAdd.filter(function(x){ return !x.already; });
+  const fill = p.toFill.filter(function(x){ return x.state === 'fill'; });
+  if(!add.length && !fill.length){ alert('Nothing left to bring in — it is all in already.'); return; }
+  const buy = add.reduce(function(n,x){ return n + x.c.purchase; }, 0);
+  const fillTotal = fill.reduce(function(n,x){ return n + x.f.amount; }, 0);
+  const skipped = p.toFill.filter(function(x){ return x.state === 'already' || x.state === 'disagrees'; });
+
+  openModal('<button class="close-x" onclick="closeModal()">✕</button>'
+    + '<h3>Stock spreadsheet, 12 December</h3>'
+    + '<div class="small-muted" style="margin-bottom:12px">Thirty-eight cars were in the workbook. '
+    + 'Nothing already filled in is overwritten. Untick anything you do not want.</div>'
+
+    + (add.length ? '<div style="font-weight:700;margin:4px 0 7px">'
+        + add.length + ' not in the system yet</div>'
+      + '<table><thead><tr><th></th><th>Reg</th><th>Car</th><th>Bought</th>'
+      + '<th style="text-align:right">Paid</th><th style="text-align:right">Repairs</th></tr></thead><tbody>'
+      + add.map(function(x){
+          const c = x.c, i = SHEET_NEW_DEC.indexOf(c);
+          return '<tr><td><input type="checkbox" id="ssa_' + i + '" checked></td>'
+            + '<td><b>' + escapeHtml(c.reg) + '</b></td>'
+            + '<td>' + escapeHtml(c.make + ' ' + c.model) + '<div class="small-muted">'
+            + escapeHtml(c.colour) + ' · ' + c.mileage.toLocaleString() + ' miles'
+            + (c.note ? ' · <span style="color:var(--amber)">' + escapeHtml(c.note) + '</span>' : '')
+            + '</div></td><td>' + escapeHtml(c.bought) + '<div class="small-muted">'
+            + escapeHtml(c.seller) + (c.invoice ? ' · ' + escapeHtml(c.invoice) : '') + '</div></td>'
+            + '<td style="text-align:right">' + fmtMoney(c.purchase) + '</td>'
+            + '<td style="text-align:right">' + (c.repairs ? fmtMoney(c.repairs) : '—') + '</td></tr>';
+        }).join('') + '</tbody></table>' : '')
+
+    + (fill.length ? '<div style="font-weight:700;margin:16px 0 7px">'
+        + fill.length + ' already here but with a figure missing</div>'
+      + '<table><thead><tr><th></th><th>Reg</th><th>What is missing</th>'
+      + '<th style="text-align:right">To add</th></tr></thead><tbody>'
+      + fill.map(function(x){
+          const i = SHEET_COSTS_DEC.indexOf(x.f);
+          return '<tr><td><input type="checkbox" id="ssf_' + i + '" checked></td>'
+            + '<td><b>' + escapeHtml(x.f.reg) + '</b></td>'
+            + '<td>' + (x.f.field === 'purchase' ? 'No purchase price recorded' : 'No repair cost recorded')
+            + '<div class="small-muted">' + escapeHtml([x.v.make, x.v.model].filter(Boolean).join(' ')) + '</div></td>'
+            + '<td style="text-align:right">' + fmtMoney(x.f.amount) + '</td></tr>';
+        }).join('') + '</tbody></table>' : '')
+
+    + ((skipped.length || SHEET_QUERIES_DEC.length)
+      ? '<div style="font-weight:700;margin:16px 0 7px">Left alone, for you to look at</div>'
+        + SHEET_QUERIES_DEC.map(function(q){
+            return '<div class="card" style="box-shadow:none;padding:10px 12px;margin-bottom:6px">'
+              + '<b>' + escapeHtml(q.reg) + '</b><div class="small-muted" style="margin-top:3px">'
+              + escapeHtml(q.says) + '</div></div>'; }).join('')
+        + skipped.map(function(x){
+            return '<div class="card" style="box-shadow:none;padding:10px 12px;margin-bottom:6px">'
+              + '<b>' + escapeHtml(x.f.reg) + '</b><div class="small-muted" style="margin-top:3px">'
+              + (x.state === 'already'
+                  ? 'Already has ' + fmtMoney(x.cur) + ' recorded, so the sheet is not needed.'
+                  : 'The record shows ' + fmtMoney(x.cur) + ' where the sheet says '
+                    + fmtMoney(x.f.sheetPurchase) + '. They do not agree, so nothing was changed.')
+              + '</div></div>'; }).join('')
+      : '')
+
+    + '<div class="card" style="box-shadow:none;padding:12px 14px;margin-top:12px">'
+    + (add.length ? '<div class="k"><span class="muted">' + add.length + ' cars added</span><b>'
+        + fmtMoney(buy) + '</b></div>' : '')
+    + (fill.length ? '<div class="k"><span class="muted">Costs filled in</span><b>'
+        + fmtMoney(fillTotal) + '</b></div>' : '')
+    + '</div>'
+    + '<div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>'
+    + '<button class="btn btn-brand" onclick="runSheetStock()">Apply the ticked rows</button></div>');
+}
+function runSheetStock(){
+  const p = sheetStockPlan();
+  let added = 0, filled = 0, buy = 0, fillSum = 0;
+
+  p.toAdd.forEach(function(x){
+    if(x.already) return;
+    const i = SHEET_NEW_DEC.indexOf(x.c);
+    const box = document.getElementById('ssa_' + i);
+    if(box && !box.checked) return;
+    const c = x.c;
+    const v = {
+      id: nextId('veh'), reg: c.reg, make: c.make, model: c.model,
+      ownerType: 'company', muzaribId: null,
+      year:'', color: c.colour, mileage: String(c.mileage),
+      status: 'repair', askingPrice: 0, vin:'',
+      fuel:'', transmission:'', body:'', engine:'', doors:'', motExpiry:'',
+      dateAdded: c.bought,
+      purchase: { source: c.seller, name: c.seller, date: c.bought,
+                  mileage: String(c.mileage), pay:'Bank transfer',
+                  ref: c.invoice || '', notes: c.stockNo ? 'Stock no ' + c.stockNo : '',
+                  v5:false, keys2:false, history:false, mot:false, locknut:false },
+      costs: { purchase: c.purchase, delivery:0, service:0, mot:0, bodywork:0,
+               mechanical: c.repairs || 0, autotrader:0, fuel:0, other:0 },
+      checklist: (typeof CHECKLIST_TEMPLATE !== 'undefined'
+                  ? CHECKLIST_TEMPLATE.map(function(n){ return {name:n, ok:false, ans:'', note:''}; }) : []),
+      issues:[], photos:[], invoicePhotoIds:[], sale:null
+    };
+    DB.vehicles.push(v); added++; buy += c.purchase;
+    logChange('stock','Brought in from the stock spreadsheet', vehRef(v), '', '', '',
+      'Company stock · purchase ' + fmtMoney(c.purchase)
+      + (c.repairs ? ' · repairs ' + fmtMoney(c.repairs) : '')
+      + ' · from ' + c.seller + (c.invoice ? ' (' + c.invoice + ')' : ''));
+  });
+
+  p.toFill.forEach(function(x){
+    if(x.state !== 'fill') return;
+    const i = SHEET_COSTS_DEC.indexOf(x.f);
+    const box = document.getElementById('ssf_' + i);
+    if(box && !box.checked) return;
+    x.v.costs = x.v.costs || {};
+    x.v.costs[x.f.field] = x.f.amount;
+    filled++; fillSum += x.f.amount;
+    logChange('stock','Missing cost filled in from the spreadsheet', vehRef(x.v),
+      x.f.field === 'purchase' ? 'Purchase price' : 'Repairs',
+      fmtMoney(0), fmtMoney(x.f.amount), 'Was blank; taken from the workbook of 12 December');
+  });
+
+  if(!added && !filled){ alert('Nothing was ticked.'); return; }
+  saveDB(); closeModal(); render();
+  alert((added ? added + ' car' + (added===1?'':'s') + ' added (' + fmtMoney(buy) + ')' : '')
+      + (added && filled ? '\n' : '')
+      + (filled ? filled + ' missing cost' + (filled===1?'':'s') + ' filled in ('
+                + fmtMoney(fillSum) + ')' : ''));
+}
 function renderStock(){
   const isCurrent = v => !v.sale && v.status!=='sold' && !vGone(v);
   let list = DB.vehicles.filter(v=>{
@@ -5095,6 +5291,8 @@ function renderStock(){
         .map(([k,l])=>`<option value="${k}" ${effSort===k?'selected':''}>${l}</option>`).join('')}
     </select>
     <button class="btn btn-ghost btn-sm" onclick="exportStockCSV()">⬇ Export CSV</button>
+    ${isManager() && sheetStockPending()?`<button class="btn btn-brand btn-sm" onclick="openSheetStock()"
+      >📥 Stock spreadsheet (${sheetStockPending()} to do)</button>`:''}
     ${isManager() && fatPhotoList().length?`<button class="btn btn-amber btn-sm" onclick="openFatPhotos()"
       title="Some pictures are being carried on every save">🧹 Speed up (${fatPhotoList().length} oversized photo${fatPhotoList().length===1?'':'s'})</button>`:''}
     ${isManager()?`<button class="btn btn-ghost btn-sm" onclick="openSourcingCheck()">💷 Check a car before buying</button><button class="btn btn-brand btn-sm" onclick="publishToWebsite()">🌐 Publish to website</button>${isSuperAdmin()?`<button class="btn btn-ghost btn-sm" onclick="importPreview()">📥 ${DB.sheetImportedAt?'Update from stock sheet':'Import stock sheet'}</button>`:''}<button class="btn btn-ghost btn-sm" onclick="openGapList()">⚠ Incomplete (${gapCount(false)})</button><button class="btn btn-ghost btn-sm" onclick="exportStockForWebsite()">⬇ stock.json</button><span class="small-muted">${DB.websitePublishedAt?`Last published ${fmtDate(DB.websitePublishedAt.slice(0,10))} · ${DB.websitePublishedCount||0} cars`:'Not published yet'}</span>`:''}
